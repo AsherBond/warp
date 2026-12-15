@@ -13,6 +13,7 @@
       ~RegularQuadrature.arg_value
       ~RegularQuadrature.element_index_arg_value
       ~RegularQuadrature.evaluation_point_count
+      ~RegularQuadrature.evaluation_points_per_element
       ~RegularQuadrature.fill_arg
       ~RegularQuadrature.has_unique_evaluation_indices
       ~RegularQuadrature.max_points_per_element
@@ -21,6 +22,7 @@
       ~RegularQuadrature.point_evaluation_index
       ~RegularQuadrature.point_index
       ~RegularQuadrature.point_weight
+      ~RegularQuadrature.tensor_product_points_1d
       ~RegularQuadrature.total_point_count
    
    
@@ -33,6 +35,7 @@
       ~RegularQuadrature.Arg
       ~RegularQuadrature.ElementIndexArg
       ~RegularQuadrature.domain
+      ~RegularQuadrature.element_independent_points
       ~RegularQuadrature.evaluation_point_element_index
       ~RegularQuadrature.name
       ~RegularQuadrature.points
