@@ -8,7 +8,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>warp.mesh_query_point_sign_normal &#8212; Warp 1.21.0.dev0</title>
+    <title>warp.mesh_query_point_sign_normal &#8212; Warp 1.22.0.dev0</title>
   
   
   
@@ -43,7 +43,7 @@
 
 
 
-    <script src="../../_static/documentation_options.js?v=6078d90f"></script>
+    <script src="../../_static/documentation_options.js?v=e52d269e"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
@@ -70,7 +70,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
-  <meta name="docsearch:version" content="1.21.0.dev0" />
+  <meta name="docsearch:version" content="1.22.0.dev0" />
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -147,11 +147,11 @@
       
     
     
-    <img src="../../_static/nvidia-logo-horiz-rgb-blk-for-screen.svg" class="logo__image only-light" alt="Warp 1.21.0.dev0 - Home"/>
-    <img src="../../_static/nvidia-logo-horiz-rgb-wht-for-screen.svg" class="logo__image only-dark pst-js-only" alt="Warp 1.21.0.dev0 - Home"/>
+    <img src="../../_static/nvidia-logo-horiz-rgb-blk-for-screen.svg" class="logo__image only-light" alt="Warp 1.22.0.dev0 - Home"/>
+    <img src="../../_static/nvidia-logo-horiz-rgb-wht-for-screen.svg" class="logo__image only-dark pst-js-only" alt="Warp 1.22.0.dev0 - Home"/>
   
   
-    <p class="title logo__title">Warp 1.21.0.dev0</p>
+    <p class="title logo__title">Warp 1.22.0.dev0</p>
   
 </a></div>
     
@@ -291,11 +291,11 @@
       
     
     
-    <img src="../../_static/nvidia-logo-horiz-rgb-blk-for-screen.svg" class="logo__image only-light" alt="Warp 1.21.0.dev0 - Home"/>
-    <img src="../../_static/nvidia-logo-horiz-rgb-wht-for-screen.svg" class="logo__image only-dark pst-js-only" alt="Warp 1.21.0.dev0 - Home"/>
+    <img src="../../_static/nvidia-logo-horiz-rgb-blk-for-screen.svg" class="logo__image only-light" alt="Warp 1.22.0.dev0 - Home"/>
+    <img src="../../_static/nvidia-logo-horiz-rgb-wht-for-screen.svg" class="logo__image only-dark pst-js-only" alt="Warp 1.22.0.dev0 - Home"/>
   
   
-    <p class="title logo__title">Warp 1.21.0.dev0</p>
+    <p class="title logo__title">Warp 1.22.0.dev0</p>
   
 </a>
 
@@ -572,8 +572,10 @@
 <span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="../../api_reference/_generated/warp.MeshQueryPoint.html#warp.MeshQueryPoint" title="warp.MeshQueryPoint"><span class="pre">MeshQueryPoint</span></a></span></span><a class="headerlink" href="#warp._src.lang.mesh_query_point_sign_normal" title="Link to this definition">#</a></dt>
 <dd><ul class="wp-function-tags"><li class="wp-function-tag" data-wp-tag="kernel" data-wp-value="true"><span class="wp-function-tag-name">Kernel</span><span class="wp-function-tag-value visually-hidden">: true</span></li><li class="wp-function-tag visually-hidden" data-wp-tag="python" data-wp-value="false"><span class="wp-function-tag-name">Python</span><span class="wp-function-tag-value visually-hidden">: false</span></li><li class="wp-function-tag" data-wp-tag="differentiable" data-wp-value="true"><span class="wp-function-tag-name">Differentiable</span><span class="wp-function-tag-value visually-hidden">: true</span></li></ul><p>Compute the closest point on the <a class="reference internal" href="../../api_reference/_generated/warp.Mesh.html#warp.Mesh" title="warp.Mesh"><code class="xref py py-class docutils literal notranslate"><span class="pre">warp.Mesh</span></code></a> with identifier <code class="docutils literal notranslate"><span class="pre">id</span></code> to the given <code class="docutils literal notranslate"><span class="pre">point</span></code> in space.</p>
 <p>Identifies the sign of the distance (inside/outside) using the angle-weighted pseudo normal.
-This approach to sign determination is robust for well conditioned meshes that are watertight and non-self intersecting.
-It is also comparatively fast to compute.</p>
+Every face whose distance to the query point is within the <code class="docutils literal notranslate"><span class="pre">epsilon</span></code> tolerance of the closest distance
+contributes to the normal sum, even when its closest point lies on an unrelated feature. The sign can therefore
+be wrong even for well conditioned meshes that are closed and non-self-intersecting.
+It is comparatively fast to compute.</p>
 <p>Triangles that are degenerate or nearly degenerate relative to their edge lengths are excluded from
 the closest-point search, so such a face can be skipped even when it satisfies the distance
 constraint. If every face satisfying the distance constraint is excluded, the query returns no result.</p>
