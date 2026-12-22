@@ -1895,6 +1895,34 @@ condition value as a counter:
 .. note::
     :func:`wp.capture_if <warp.capture_if>` and :func:`wp.capture_while <warp.capture_while>` will work even without graph capture on any device. If there is no active capture, the condition will be evaluated on the CPU and the correct branch will be executed immediately. This makes it possible to write code that works similarly with and without graph capture.
 
+CUDA graph captures can use :func:`wp.capture_get_dependencies <warp.capture_get_dependencies>` and
+:func:`wp.capture_set_dependencies <warp.capture_set_dependencies>` to record independent branches on one stream.
+This is useful when a captured step contains work on separate data, such as independent solvers or environments:
+on a single stream the graph would run them one after the other, while branches let the driver run them
+concurrently. Operations recorded from the same dependency set may run concurrently, so the caller must set
+dependencies to preserve any required ordering. Join branches before recording an operation that reads all their
+results:
+
+.. code:: python
+
+    with wp.ScopedCapture() as capture:
+        fork = wp.capture_get_dependencies()
+        tails = []
+        for array in arrays:
+            wp.capture_set_dependencies(fork)
+            wp.launch(work, dim=n, inputs=[array])
+            tails.extend(wp.capture_get_dependencies())
+        wp.capture_set_dependencies(tails)
+        wp.launch(combine, dim=n, inputs=arrays)
+
+The dependency handles are immutable :class:`wp.CaptureDependency <warp.CaptureDependency>` objects, which can be compared and
+hashed. They are valid only during the capture that returned them, and a handle of another capture is rejected.
+For CUDA interoperability, the read-only ``dependency.cuda_node`` property gives the CUDA graph node pointer as an
+integer, or ``None`` when there is no CUDA node. Pass the handle itself to ``wp.capture_set_dependencies()``.
+
+A capture started with ``apic=True`` refuses :func:`wp.capture_set_dependencies <warp.capture_set_dependencies>`:
+a saved graph does not keep dependency sets.
+
 
 .. _cpu_graphs:
 
@@ -1943,10 +1971,11 @@ CPU graph capture currently supports:
   :meth:`Tape.backward() <warp.Tape.backward>`).
 - Reusable launches created with ``wp.launch(..., record_cmd=True)`` when they
   are replayed with :meth:`Launch.launch() <warp.Launch.launch>`.
-- Memory copies (:func:`wp.copy() <warp.copy>`), and :meth:`array.zero_() <warp.array.zero_>`
-  and :meth:`array.fill_() <warp.array.fill_>` on contiguous arrays, strided views, and
-  :class:`wp.indexedarray <warp.indexedarray>`. Indexed fills read the index arrays on each
-  replay.
+- Memory copies between CPU arrays (:func:`wp.copy() <warp.copy>`),
+  :meth:`array.zero_() <warp.array.zero_>`, and :meth:`array.fill_() <warp.array.fill_>` on
+  contiguous arrays, strided views, and :class:`wp.indexedarray <warp.indexedarray>`. Indexed
+  copies and fills read the index arrays on each replay. Strided and indexed copies are
+  live-only (see the limitations below).
 - Host library helpers including
   :func:`wp.utils.array_sum() <warp.utils.array_sum>`,
   :func:`wp.utils.array_inner() <warp.utils.array_inner>`,
@@ -1991,6 +2020,11 @@ Memory allocations made during CPU capture, including temporary arrays borrowed
 by ``warp.fem`` internals, are retained for the lifetime of the graph and reused
 on replay. ``Device.is_capturing`` reports active CPU graph capture.
 
+To inspect what a capture recorded, write its operations to a DOT file with
+:func:`wp.capture_debug_dot_print() <warp.capture_debug_dot_print>`, as for CUDA graphs.
+This works for live graphs and for graphs loaded with :func:`wp.capture_load() <warp.capture_load>`
+or :func:`wp.capture_load_from_bytes() <warp.capture_load_from_bytes>`.
+
 Important CPU graph behavior and current limitations:
 
 - :func:`wp.utils.array_scan() <warp.utils.array_scan>` records ``int32``, ``float32``,
@@ -2009,11 +2043,24 @@ Important CPU graph behavior and current limitations:
   ``run_count`` array during CPU graph capture; the host-return form (``run_count=None``)
   raises :exc:`NotImplementedError`, because its capture-time host integer cannot
   represent the replay-time result.
-- Non-contiguous :func:`wp.copy() <warp.copy>`, and :meth:`array.fill_() <warp.array.fill_>`
-  or :meth:`array.zero_() <warp.array.zero_>` on arrays with negative strides or on
-  ``wp.fabricarray`` / ``wp.indexedfabricarray``, raise :exc:`NotImplementedError` inside a CPU
-  :class:`ScopedCapture`. So do strided and indexed fills with a value that holds an array, a
-  non-zero ``wp.handle``, or a texture, directly or in a struct field.
+- :func:`wp.copy() <warp.copy>` between strided or indexed CPU arrays, including
+  :meth:`array.assign() <warp.array.assign>`, is recorded for live replay, which reads the index
+  arrays' current contents. These copies cannot be saved yet, so they raise
+  :exc:`NotImplementedError` in a capture with ``apic=True``. Inside any CPU
+  :class:`ScopedCapture`, copies of arrays with negative strides, copies through non-contiguous
+  index arrays, copies to or from ``wp.fabricarray`` / ``wp.indexedfabricarray``, and copies
+  between a non-contiguous CPU array and an array on another device raise
+  :exc:`NotImplementedError`. So do ``numpy()`` and
+  ``list()`` (and so ``str()``) on a non-empty CPU ``wp.indexedarray``, because the capture does
+  not run the copy that gathers its elements.
+- A CPU graph capture does not record a :func:`wp.copy() <warp.copy>` between a contiguous CPU
+  array and an array on another device: the copy runs once during the capture, and replays
+  skip it.
+- :meth:`array.fill_() <warp.array.fill_>` or :meth:`array.zero_() <warp.array.zero_>` on arrays
+  with negative strides or on ``wp.fabricarray`` / ``wp.indexedfabricarray`` raise
+  :exc:`NotImplementedError` inside a CPU :class:`ScopedCapture`. So do strided and indexed fills
+  with a value that holds an array, a non-zero ``wp.handle``, or a texture, directly or in a
+  struct field.
 - Building a :class:`wp.Mesh <warp.Mesh>` or :class:`wp.Bvh <warp.Bvh>`, and allocating a
   volume without rebuild capacity with :meth:`Volume.allocate_by_tiles() <warp.Volume.allocate_by_tiles>` or
   :meth:`Volume.allocate_by_voxels() <warp.Volume.allocate_by_voxels>`, raise :exc:`NotImplementedError`
@@ -2038,13 +2085,16 @@ Important CPU graph behavior and current limitations:
   the sparse status during a live CUDA graph capture (it requires a device-to-host
   readback) or during CPU graph capture (a recorded status update is applied only
   on replay). Read the status after replay instead.
+- :meth:`wp.Mesh.refit() <warp.Mesh.refit>` supports in-process CPU and CUDA graph
+  replay. :func:`wp.capture_save() <warp.capture_save>` rejects graphs containing
+  mesh refits or assignments to :attr:`Mesh.points <warp.Mesh.points>` or
+  :attr:`Mesh.velocities <warp.Mesh.velocities>`. Queries against a mesh prepared
+  before capture can be saved.
 - :meth:`wp.Bvh.refit() <warp.Bvh.refit>`,
-  :meth:`wp.Bvh.rebuild() <warp.Bvh.rebuild>`, :meth:`wp.Mesh.refit() <warp.Mesh.refit>`,
-  assignments to :attr:`Mesh.points <warp.Mesh.points>` or
-  :attr:`Mesh.velocities <warp.Mesh.velocities>`, :meth:`wp.Volume.rebuild() <warp.Volume.rebuild>`,
+  :meth:`wp.Bvh.rebuild() <warp.Bvh.rebuild>`, :meth:`wp.Volume.rebuild() <warp.Volume.rebuild>`,
   :meth:`Volume.get_tiles() <warp.Volume.get_tiles>`, and
   :meth:`Volume.get_voxels() <warp.Volume.get_voxels>` have APIC records only for live
-  CPU graphs. Their BVH, mesh, or volume handle is process-local, so
+  CPU graphs. Their BVH or volume handle is process-local, so
   :func:`wp.capture_save() <warp.capture_save>` rejects a graph that records
   any of these operations.
 - Recorded operations take effect only when the graph is launched. For example,
@@ -2566,6 +2616,8 @@ options, controls, and platform-specific notes.
 Current limitations of API Capture:
 
 - Only :class:`wp.Mesh <warp.Mesh>` object handles are serialized.
+  Refits and assignments to mesh points or velocities
+  inside the captured graph cannot be saved on either CPU or CUDA.
   Serialization of :class:`wp.Volume <warp.Volume>`, :class:`wp.Bvh <warp.Bvh>`, and
   :class:`wp.HashGrid <warp.HashGrid>` resources is not yet supported.
   Passing a nonzero ID for one of these resources as a scalar ``wp.handle`` argument
@@ -2595,6 +2647,10 @@ Current limitations of API Capture:
   Pre-reserving is optional for CPU replay but avoids allocation on the first
   launch. If used, call ``HashGrid.reserve()`` before capture; reserve calls
   inside CPU capture are rejected.
+- Copies between strided or indexed CPU arrays (:func:`wp.copy() <warp.copy>` and
+  :meth:`array.assign() <warp.array.assign>`) are supported by live CPU graphs captured with
+  ``apic=False``. Saveable captures cannot save them yet, so these copies raise
+  :class:`NotImplementedError` in CPU captures with ``apic=True``.
 - A CUBIN companion is specific to its compiled CUDA architecture, and PTX is
   not an unconditional cross-architecture guarantee. CUDA APIC loading can
   recover by compiling generated source packaged with
